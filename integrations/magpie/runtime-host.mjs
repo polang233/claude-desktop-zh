@@ -63,7 +63,7 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
   const startProcess = dependencies.spawn ?? spawn;
   const registry = dependencies.registrySnapshot ?? registrySnapshot;
   let current = { state: 'not-started', locale: options.locale ?? 'zh-Hans', automaticNextLaunch: false };
-  let starting, pending, retiring, timer, watcher, stateFile, owner, attemptedRevision, preferenceHash;
+  let starting, pending, retiring, timer, watcher, stateFile, owner, attemptedRevision, preferenceHash, restartAttempts = 0;
   let stopRequested = false, ownerChanged = false;
   function publish(next) {
     const previous = current;
@@ -150,7 +150,7 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
       let end;
       while ((end = output.indexOf('\n')) >= 0) {
         const line = output.slice(0, end).trim(); output = output.slice(end + 1);
-        if (line.startsWith('Watching original Claude')) publish({ ...current, state: 'watching', automaticNextLaunch: true });
+        if (line.startsWith('Watching original Claude')) { restartAttempts = 0; publish({ ...current, state: 'watching', automaticNextLaunch: true }); }
         else if (line.startsWith('{')) {
           try {
             const result = JSON.parse(line);
@@ -174,7 +174,7 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
       // has already attempted, so the watcher would never come back. Clearing
       // it makes the next poll cycle rebuild and start a fresh watcher.
       const abnormal = !stopRequested && !active.stopping && state !== 'stopped';
-      if (abnormal) attemptedRevision = undefined;
+      if (abnormal) { attemptedRevision = undefined; restartAttempts += 1; }
       if (stopRequested || !active.stopping) publish({ ...current, state: stopRequested ? 'stopped' : state, progress: undefined, exitCode, automaticNextLaunch: abnormal });
       resolveExit();
     }
@@ -236,7 +236,11 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
     }).then(() => {
       if (ownerChanged) void Promise.resolve(stopWatcher()).then(releaseRun).catch(() => {});
       if (!stopRequested && !ownerChanged) {
-        timer = setTimeout(cycle, dependencies.pollIntervalMs ?? UPDATE_POLL_MS);
+        // Back off exponentially while the watcher keeps dying on its own so a
+        // permanently broken watcher does not rebuild every poll interval.
+        const base = dependencies.pollIntervalMs ?? UPDATE_POLL_MS;
+        const delay = restartAttempts > 0 ? Math.min(base * 2 ** (restartAttempts - 1), 300_000) : base;
+        timer = setTimeout(cycle, delay);
         timer.unref();
       }
       return current;
