@@ -113,15 +113,54 @@ try {
       if ($script:setupIcon) { $script:setupIcon.Dispose(); $script:setupIcon=$null }
     }
   }
+  function Invoke-NativeAdapter([string]$exe,[string[]]$arguments,[int]$timeoutMs=30000) {
+    # Run the native adapter with a hard timeout on the PowerShell side. When a
+    # Claude window vanishes mid-injection the adapter can block far longer than
+    # its own 25s budget; without this guard the watch loop stalls on the dead
+    # window and never rescans for a restarted application.
+    $psi=New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName=$exe
+    $psi.Arguments=($arguments | ForEach-Object { if ($_ -match '[ "]' -or $_ -eq '') { '"'+$_+'"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute=$false
+    $psi.CreateNoWindow=$true
+    $psi.RedirectStandardOutput=$true
+    $psi.RedirectStandardError=$true
+    $proc=[System.Diagnostics.Process]::Start($psi)
+    try {
+      $outTask=$proc.StandardOutput.ReadToEndAsync()
+      $errTask=$proc.StandardError.ReadToEndAsync()
+      if (!$proc.WaitForExit($timeoutMs)) {
+        try { $proc.Kill() } catch { }
+        try { [void]$proc.WaitForExit(5000) } catch { }
+        return [pscustomobject]@{ state='AdapterTimeout'; errorKind='AdapterTimeout'; applicationPid=0; applicationStartTicks=0 }
+      }
+      $raw=$outTask.Result
+      [void]$errTask.Result
+      if ([string]::IsNullOrWhiteSpace($raw)) { return [pscustomobject]@{ state='AdapterError'; errorKind='EmptyAdapterOutput'; applicationPid=0; applicationStartTicks=0 } }
+      try { return ($raw | ConvertFrom-Json) } catch { return [pscustomobject]@{ state='AdapterError'; errorKind='InvalidAdapterOutput'; applicationPid=0; applicationStartTicks=0 } }
+    } finally {
+      $proc.Dispose()
+    }
+  }
   function Invoke-Adapter([int]$watchPid=0,[long]$watchStart=0,[long]$window=0,[string]$kind) {
+    if ($watchPid -and !(Get-Process -Id $watchPid -ErrorAction SilentlyContinue)) {
+      # The application already exited: report it and let the watch loop rescan
+      # instead of driving UI Automation into a window that no longer exists.
+      $gone=[pscustomobject]@{ state='ApplicationExited'; applicationPid=$watchPid; applicationStartTicks=$watchStart }
+      $goneEvent=@{ time=(Get-Date).ToString('o'); state=$gone.state; applicationPid=$watchPid; applicationStartTicks=$watchStart }
+      if ($window) { $goneEvent.windowHandle=$window.ToString(); $goneEvent.windowKind=$kind }
+      $report.events+=@($goneEvent)
+      Save-Report
+      return $gone
+    }
     $adapterArgs=@($bundle.sourceExecutable,$bundle.payload,$bundle.payloadSha256,$bundle.successMarker,'25000')
     if ($bundle.version -eq 2) { $adapterArgs+=@($bundle.catalogFile,$bundle.catalogSha256) }
     if ($ParentProcessId) { $adapterArgs+=@('--parent',$ParentProcessId.ToString(),$parentStartedTicks.ToString(),$ParentExecutable,'--registry',$RegistryFile,$RegistrySha256) }
     if ($watchPid) { $adapterArgs+=@('--watch-target',$watchPid.ToString(),$watchStart.ToString()) }
     if ($window) { $adapterArgs+=@('--watch-window',$window.ToString(),$kind) }
     if ($ActivateClaude) { $adapterArgs+=@('--activate-claude') }
-    $raw=& $native @adapterArgs
-    $result=$raw | ConvertFrom-Json
+    $result=Invoke-NativeAdapter $native $adapterArgs 30000
+    if ($result.state -eq 'AdapterTimeout' -and $watchPid) { $result.applicationPid=$watchPid }
     $event=@{ time=(Get-Date).ToString('o'); state=$result.state; applicationPid=$result.applicationPid; applicationStartTicks=$result.applicationStartTicks }
     if ($window) { $event.windowHandle=$window.ToString(); $event.windowKind=$kind }
     foreach ($count in @('uiNodes','tabItems','editInputs','consoleLabels','promptValueLength','writtenValueLength','filenameCandidates','openCandidates','observedForegroundPid','promptProcessId','focusedProcessId','pickerForegroundPid','pickerOwnerPid','pickerZeroForegroundSamples','pickerIdentityBits','pickerVisibilityWaits')) {
@@ -215,6 +254,7 @@ try {
           # opened later belongs to the new preference even in the same process.
           if ($baseline) { [void]$seen.Add($key); continue }
           if ($seen.Contains($key)) { continue }
+          if (!(Get-Process -Id $candidate.pid -ErrorAction SilentlyContinue)) { break }
           $kind=[RuntimeConsoleBridge]::WindowKind($window,$candidate.pid,$candidate.main)
           if (!$candidate.fresh -and $kind -eq 'main') { [void]$seen.Add($key); continue }
           if (!$kind -or ![RuntimeConsoleBridge]::MaySchedule($window,$candidate.pid,$kind,[bool]$ActivateClaude)) { continue }
