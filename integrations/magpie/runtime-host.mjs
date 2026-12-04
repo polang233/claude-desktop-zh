@@ -169,7 +169,13 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
     function ended(state, exitCode) {
       if (watcher !== active) return;
       watcher = undefined;
-      if (stopRequested || !active.stopping) publish({ ...current, state: stopRequested ? 'stopped' : state, progress: undefined, exitCode, automaticNextLaunch: false });
+      // A watcher that dies on its own (crash, host restart, vanished window)
+      // must not leave attemptedRevision set: reconcile() skips any revision it
+      // has already attempted, so the watcher would never come back. Clearing
+      // it makes the next poll cycle rebuild and start a fresh watcher.
+      const abnormal = !stopRequested && !active.stopping && state !== 'stopped';
+      if (abnormal) attemptedRevision = undefined;
+      if (stopRequested || !active.stopping) publish({ ...current, state: stopRequested ? 'stopped' : state, progress: undefined, exitCode, automaticNextLaunch: abnormal });
       resolveExit();
     }
     child.once('error', () => ended('watcher-start-failed'));
