@@ -15,6 +15,7 @@ const canonical = value => JSON.stringify(value && typeof value === 'object'
   : value);
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 const UPDATE_POLL_MS = 15_000;
+const WATCHER_STABLE_MS = 60_000;
 
 // Publish only fixed explanations. CLI errors can contain private paths or URLs.
 function preparationFailure(error) {
@@ -62,8 +63,9 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
   const platform = dependencies.platform ?? process.platform;
   const startProcess = dependencies.spawn ?? spawn;
   const registry = dependencies.registrySnapshot ?? registrySnapshot;
+  const pollInterval = dependencies.pollIntervalMs ?? UPDATE_POLL_MS;
   let current = { state: 'not-started', locale: options.locale ?? 'zh-Hans', automaticNextLaunch: false };
-  let starting, pending, retiring, timer, watcher, stateFile, owner, attemptedRevision, preferenceHash;
+  let starting, pending, retiring, timer, watcher, stateFile, owner, attemptedRevision, preferenceHash, restart;
   let stopRequested = false, ownerChanged = false;
   function publish(next) {
     const previous = current;
@@ -124,7 +126,13 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
       ]);
     } finally { clearTimeout(timeout); }
   }
-  function startWatcher(config, base, run, bundle) {
+  function retryWatcher(revision) {
+    const attempts = restart?.revision === revision ? restart.attempts + 1 : 1;
+    const delay = Math.min(pollInterval * 2 ** (attempts - 1), 300_000);
+    restart = { revision, attempts, after: Date.now() + delay };
+    attemptedRevision = undefined;
+  }
+  function startWatcher(config, base, run, bundle, revision) {
     const stopFile = path.join(run, 'stop');
     // ExecutionPolicy is machine/user state: a Restricted policy makes every
     // -File launch fail before the script runs, which surfaced as a misleading
@@ -143,15 +151,17 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
     const active = { stopFile, finished: new Promise(resolve => { resolveExit = resolve; }), stopping: false };
     watcher = active;
     publish({ ...current, state: 'starting' });
-    let output = '';
+    let output = '', watchingSince;
     child.stdout.on('data', chunk => {
       if (watcher !== active || active.stopping) return;
       output = (output + chunk.toString()).slice(-32768);
       let end;
       while ((end = output.indexOf('\n')) >= 0) {
         const line = output.slice(0, end).trim(); output = output.slice(end + 1);
-        if (line.startsWith('Watching original Claude')) publish({ ...current, state: 'watching', automaticNextLaunch: true });
-        else if (line.startsWith('{')) {
+        if (line.startsWith('Watching original Claude')) {
+          watchingSince ??= Date.now();
+          publish({ ...current, state: 'watching', automaticNextLaunch: true });
+        } else if (line.startsWith('{')) {
           try {
             const result = JSON.parse(line);
             if (result.state === 'WaitingForNormalExit') publish({ ...current, state: 'waiting-for-normal-exit', setupState: result.state, automaticNextLaunch: false });
@@ -166,14 +176,21 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
     child.stderr.on('data', () => {
       if (watcher === active && !active.stopping) publish({ ...current, runnerReportedError: true });
     });
-    function ended(state, exitCode) {
+    function ended(exitCode) {
       if (watcher !== active) return;
       watcher = undefined;
-      if (stopRequested || !active.stopping) publish({ ...current, state: stopRequested ? 'stopped' : state, progress: undefined, exitCode, automaticNextLaunch: false });
+      // The child can exit cleanly after a failed owner check. Retry only if
+      // this host still owns the registry and did not request a stop.
+      const retry = !active.stopping && ownsRegistry();
+      if (retry) {
+        if (watchingSince !== undefined && Date.now() - watchingSince >= WATCHER_STABLE_MS) restart = undefined;
+        retryWatcher(revision);
+      }
+      if (stopRequested || retry) publish({ ...current, state: stopRequested ? 'stopped' : 'watcher-start-failed', progress: undefined, exitCode, automaticNextLaunch: retry });
       resolveExit();
     }
-    child.once('error', () => ended('watcher-start-failed'));
-    child.once('exit', code => ended(code === 0 ? 'stopped' : 'watcher-start-failed', code));
+    child.once('error', () => ended());
+    child.once('exit', ended);
     child.unref?.();
     child.stdout.unref?.();
     child.stderr.unref?.();
@@ -196,6 +213,8 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
     }
     if (!ownsRegistry() || binding.revision === attemptedRevision) return;
     if (controller.state?.().busy) return;
+    if (restart?.revision !== binding.revision) restart = undefined;
+    if (restart && Date.now() < restart.after) return;
     const state = attemptedRevision ? 'rebuilding' : 'preparing';
     publish({ state, locale: current.locale, automaticNextLaunch: false });
     await stopWatcher();
@@ -222,15 +241,22 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
       publish({ ...current, state: 'rebuilding' });
       return;
     }
-    startWatcher(controller.runtimeConfiguration(), base, run, bundle);
+    startWatcher(controller.runtimeConfiguration(), base, run, bundle, binding.revision);
   }
   function cycle() {
     pending = reconcile().catch(error => {
-      if (!stopRequested && !ownerChanged) publish({ ...current, state: 'preparation-failed', automaticNextLaunch: false, ...preparationFailure(error) });
+      if (!stopRequested && !ownerChanged) {
+        const retry = restart !== undefined && attemptedRevision === restart.revision;
+        if (retry) retryWatcher(restart.revision);
+        publish({ ...current, state: 'preparation-failed', automaticNextLaunch: retry, ...preparationFailure(error) });
+      }
     }).then(() => {
       if (ownerChanged) void Promise.resolve(stopWatcher()).then(releaseRun).catch(() => {});
       if (!stopRequested && !ownerChanged) {
-        timer = setTimeout(cycle, dependencies.pollIntervalMs ?? UPDATE_POLL_MS);
+        // Continue probing for source and ownership changes during backoff.
+        const remaining = restart && restart.after - Date.now();
+        const delay = remaining > 0 ? Math.min(pollInterval, remaining) : pollInterval;
+        timer = setTimeout(cycle, delay);
         timer.unref();
       }
       return current;
