@@ -29,7 +29,7 @@ function markInstalled(resources) {
 
 test('third-party status is read-only and discovers the packaged patch bundle', t => {
   const f = fixture(t);
-  const initial = thirdPartyStatus({ source: f.source, stateDirectory: f.stateDirectory });
+  const initial = thirdPartyStatus({ source: f.source, stateDirectory: f.stateDirectory }, { platform: 'win32' });
   assert.equal(initial.status, 'not-installed');
   assert.equal(initial.bundle.verified, true);
   assert.equal(initial.bundle.commit, 'f23b0292646bdd912f759cec1096d9814ebb01ef');
@@ -37,7 +37,7 @@ test('third-party status is read-only and discovers the packaged patch bundle', 
   assert.equal(initial.canRestore, false);
   assert.equal(fs.existsSync(f.stateDirectory), false);
   markInstalled(f.resources);
-  const installed = thirdPartyStatus({ source: f.source, stateDirectory: f.stateDirectory });
+  const installed = thirdPartyStatus({ source: f.source, stateDirectory: f.stateDirectory }, { platform: 'win32' });
   assert.equal(installed.status, 'installed');
   assert.equal(installed.canRestore, true);
   assert.equal(installed.backupDirectory, path.join(f.resources, '.zh-cn-backups', '20261126-120000'));
@@ -85,7 +85,7 @@ test('third-party apply and restore use the pinned launcher and record recoverab
   assert.equal(restoredState.status, 'restored');
   assert.equal('failedAt' in restoredState, false);
   assert.equal('error' in restoredState, false);
-  const after = thirdPartyStatus({ source: f.source, stateDirectory: f.stateDirectory });
+  const after = thirdPartyStatus({ source: f.source, stateDirectory: f.stateDirectory }, { platform: 'win32' });
   assert.equal(after.status, 'restored');
   assert.equal(after.canRestore, false);
 });
