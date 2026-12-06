@@ -1,5 +1,7 @@
 # 当前状态
 
+2026-12-07 发布 `1.2.2`，修复 Claude 窗口消失后重扫和运行时监听器异常退出后恢复。标签通过 Windows、macOS、Ubuntu 检查，npm 与 GitHub Release 压缩包的 SHA-256 一致。 [更新说明](https://github.com/polang233/claude-desktop-zh/releases/tag/v1.2.2)
+
 2026-11-28，版本 `1.2.1` 已发布。Windows 默认使用运行时方式加载中文；新增随包固定并校验的 javaht 内置补丁方式，包含独立恢复器，可从备份还原应用文件与 `cowork-svc.exe`。合并 PR #9 后，监听器以进程级 `-ExecutionPolicy Bypass` 启动，不再受用户 `Restricted` 执行策略影响。
 
 | 项目 | 验证范围 |

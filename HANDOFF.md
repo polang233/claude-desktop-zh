@@ -1,5 +1,11 @@
 # 开发交接
 
+## 2026-12-07 发布 1.2.2
+
+窗口识别和注入都有超时保护，原窗口消失后会重新扫描。监听器异常退出后自动恢复，连续失败延长重试间隔。贡献者 `pawamamama` 的原始提交和 GitHub 更新说明署名均已保留。 [PR #10](https://github.com/polang233/claude-desktop-zh/pull/10) · [PR #11](https://github.com/polang233/claude-desktop-zh/pull/11)
+
+Windows、macOS 和 Ubuntu 的标签检查通过。本地 Windows 回归 209 项通过，1 项符号链接夹具跳过。npm 的 `latest` 为 `1.2.2`，npm 与 GitHub Release 下载包的 SHA-256 均为 `e2a90f3fef49efe0db86967329a3c2bd7ef171c0c11136adc1b524ccf76a75d8`。 [标签 CI](https://github.com/polang233/claude-desktop-zh/actions/runs/47670766089) · [发布页](https://github.com/polang233/claude-desktop-zh/releases/tag/v1.2.2)
+
 ## 2026-11-28 发布 1.2.1：内置补丁、可靠恢复与监听器修复
 
 新增第三种汉化方式「内置补丁（需管理员）」。插件随包携带固定提交 `f23b0292646bdd912f759cec1096d9814ebb01ef` 的 javaht Windows 安装器、简繁词库、MIT 许可证和来源说明。`lib/third-party.mjs` 是 CLI 的状态与执行入口，核对安装器、UAC 包装器和独立恢复器哈希，要求 Claude Desktop 已退出，再通过 UAC 包装器执行安装或恢复。补丁状态保存在插件自己的 `third-party` 子目录，不写入 Claude profile。
