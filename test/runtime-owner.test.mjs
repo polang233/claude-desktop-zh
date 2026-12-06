@@ -23,6 +23,10 @@ test('watcher retries before submission, remembers each HWND, and handles a reop
     ];
     assert.deepEqual(run(), ['0/101/main/FocusChanged', '1/101/main/Applied', ...later]);
     assert.deepEqual(run('-ExistingProcess'), later);
+    assert.deepEqual(run('-Timeouts'), [
+      '0/101/main/AdapterTimeout', '1/101/main/AdapterTimeout', '2/202/setup/AdapterTimeout',
+      '5/202/setup/Applied', '6/101/main/Applied', '6/202/setup/Applied'
+    ]);
   });
 
 test('parent-bound watcher stops naturally when registry changes, with an inert app and no UI attempts',

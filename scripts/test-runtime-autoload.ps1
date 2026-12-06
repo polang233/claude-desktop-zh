@@ -113,6 +113,50 @@ try {
       if ($script:setupIcon) { $script:setupIcon.Dispose(); $script:setupIcon=$null }
     }
   }
+  function Test-WatchTarget([int]$watchPid,[long]$watchStart) {
+    try { return (Get-Process -Id $watchPid -ErrorAction Stop).StartTime.ToUniversalTime().Ticks -eq $watchStart }
+    catch { return $false }
+  }
+  function Invoke-NativeAdapter([string]$exe,[string[]]$arguments,[int]$timeoutMs,[int]$watchPid=0,[long]$watchStart=0) {
+    $psi=New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName=$exe
+    $psi.Arguments=($arguments | ForEach-Object { if ($_ -match '[ "]' -or $_ -eq '') { '"'+$_+'"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute=$false
+    $psi.CreateNoWindow=$true
+    $psi.RedirectStandardOutput=$true
+    $psi.RedirectStandardError=$true
+    $proc=[System.Diagnostics.Process]::Start($psi)
+    try {
+      $outTask=$proc.StandardOutput.ReadToEndAsync()
+      $errTask=$proc.StandardError.ReadToEndAsync()
+      $clock=[System.Diagnostics.Stopwatch]::StartNew()
+      $cancelled=$null
+      while (!$proc.HasExited) {
+        if ($Watch -and ((Test-Path -LiteralPath $report.stopFile) -or !(Test-Owner))) { $cancelled='OwnerChanged'; break }
+        if ($watchPid -and !(Test-WatchTarget $watchPid $watchStart)) { $cancelled='ApplicationExited'; break }
+        $remaining=$timeoutMs-$clock.ElapsedMilliseconds
+        if ($remaining -le 0) { $cancelled='AdapterTimeout'; break }
+        if ($proc.WaitForExit([int][Math]::Min($remaining,250))) { break }
+      }
+      if ($cancelled) {
+        try { $proc.Kill() } catch { }
+        $exited=$proc.WaitForExit(5000)
+        $submitted=!$exited -or !$errTask.Wait(1000) -or $errTask.Result.Contains('CLAUDE_ZH_SUBMITTING')
+        return [pscustomobject]@{ state=$cancelled; errorKind=$cancelled; applicationPid=$watchPid; applicationStartTicks=$watchStart; scriptSubmitted=$submitted }
+      }
+      if (!$outTask.Wait(1000)) { return [pscustomobject]@{ state='AdapterError'; errorKind='AdapterOutputIncomplete'; applicationPid=$watchPid; applicationStartTicks=$watchStart } }
+      $raw=$outTask.Result
+      if ([string]::IsNullOrWhiteSpace($raw)) { return [pscustomobject]@{ state='AdapterError'; errorKind='EmptyAdapterOutput'; applicationPid=$watchPid; applicationStartTicks=$watchStart } }
+      try { return ($raw | ConvertFrom-Json) } catch { return [pscustomobject]@{ state='AdapterError'; errorKind='InvalidAdapterOutput'; applicationPid=$watchPid; applicationStartTicks=$watchStart } }
+    } finally {
+      $proc.Dispose()
+    }
+  }
+  function Get-WatchWindowKind([long]$window,$candidate) {
+    $arguments=@('--classify-window',$bundle.sourceExecutable,$candidate.pid.ToString(),$candidate.ticks.ToString(),$window.ToString(),$candidate.main.ToString())
+    $result=Invoke-NativeAdapter $native $arguments 5000 $candidate.pid $candidate.ticks
+    if ($result.state -eq 'WindowClassified') { return $result.kind }
+  }
   function Invoke-Adapter([int]$watchPid=0,[long]$watchStart=0,[long]$window=0,[string]$kind) {
     $adapterArgs=@($bundle.sourceExecutable,$bundle.payload,$bundle.payloadSha256,$bundle.successMarker,'25000')
     if ($bundle.version -eq 2) { $adapterArgs+=@($bundle.catalogFile,$bundle.catalogSha256) }
@@ -120,8 +164,9 @@ try {
     if ($watchPid) { $adapterArgs+=@('--watch-target',$watchPid.ToString(),$watchStart.ToString()) }
     if ($window) { $adapterArgs+=@('--watch-window',$window.ToString(),$kind) }
     if ($ActivateClaude) { $adapterArgs+=@('--activate-claude') }
-    $raw=& $native @adapterArgs
-    $result=$raw | ConvertFrom-Json
+    # Frontend focus, DevTools discovery and acknowledgement have independent
+    # 25-second budgets. Allow time for the catalog picker and readback too.
+    $result=Invoke-NativeAdapter $native $adapterArgs 120000 $watchPid $watchStart
     $event=@{ time=(Get-Date).ToString('o'); state=$result.state; applicationPid=$result.applicationPid; applicationStartTicks=$result.applicationStartTicks }
     if ($window) { $event.windowHandle=$window.ToString(); $event.windowKind=$kind }
     foreach ($count in @('uiNodes','tabItems','editInputs','consoleLabels','promptValueLength','writtenValueLength','filenameCandidates','openCandidates','observedForegroundPid','promptProcessId','focusedProcessId','pickerForegroundPid','pickerOwnerPid','pickerZeroForegroundSamples','pickerIdentityBits','pickerVisibilityWaits')) {
@@ -181,6 +226,7 @@ try {
       $setupReady=$setup.state -eq 'RuntimeSetupReady'
     }
     $seen=[Collections.Generic.HashSet[string]]::new()
+    $timedOut=[Collections.Generic.HashSet[string]]::new()
     $observedProcess=$null
     [void][Reflection.Assembly]::LoadFrom($native)
     $before=0
@@ -215,12 +261,17 @@ try {
           # opened later belongs to the new preference even in the same process.
           if ($baseline) { [void]$seen.Add($key); continue }
           if ($seen.Contains($key)) { continue }
-          $kind=[RuntimeConsoleBridge]::WindowKind($window,$candidate.pid,$candidate.main)
+          if (!(Test-WatchTarget $candidate.pid $candidate.ticks)) { break }
+          $kind=Get-WatchWindowKind $window $candidate
           if (!$candidate.fresh -and $kind -eq 'main') { [void]$seen.Add($key); continue }
           if (!$kind -or ![RuntimeConsoleBridge]::MaySchedule($window,$candidate.pid,$kind,[bool]$ActivateClaude)) { continue }
           if ((Test-Path -LiteralPath $report.stopFile) -or !(Test-Owner)) { break }
           Write-Output (@{state='LoadingLanguage';applicationPid=$candidate.pid;windowKind=$kind} | ConvertTo-Json -Compress)
           $result=Invoke-Adapter $candidate.pid $candidate.ticks $window $kind
+          if ($result.state -eq 'AdapterTimeout' -and !$result.scriptSubmitted -and $timedOut.Add($key)) {
+            Write-Output ($result | ConvertTo-Json -Compress)
+            continue
+          }
           if ($result.scriptSubmitted -or $result.state -notin @('DeferredNoForegroundClaude','FocusChanged','FocusChangedBeforeExecute','ForegroundActivationDenied','DevToolsNotForeground','ApplicationExited','WindowNotReady','FrontendFocusNotVerified','ConsoleFocusNotVerified','ApplicationIdentityChanged','ExistingFileDialog')) {
             [void]$seen.Add($key)
             Write-Output ($result | ConvertTo-Json -Compress)
@@ -229,6 +280,7 @@ try {
           }
         }
         $seen.IntersectWith($present)
+        $timedOut.IntersectWith($present)
       }
       Start-Sleep -Seconds 2
     }
