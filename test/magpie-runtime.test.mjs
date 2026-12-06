@@ -121,6 +121,60 @@ test('default locale starts one hidden owner-bound watcher and stop uses a file'
   assert.equal(runtime.state().state, 'stopped');
 });
 
+test('watcher recovery backs off after brief launches and retries a failed rebuild', async t => {
+  const f = fixture(t), children = [], polls = [];
+  const originalTimeout = globalThis.setTimeout;
+  let now = 0, fills = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    if (delay < 15_000) return originalTimeout(callback, delay, ...args);
+    polls.push({ callback, delay });
+    return { unref() {} };
+  });
+  async function poll() {
+    const { callback, delay } = polls.shift();
+    now += delay;
+    await callback();
+  }
+  const ready = child => child.stdout.write('Watching original Claude while plugin host and options are current.\n');
+  const runtime = createRuntimeHost({ directory: f.root }, f.options, runtimeController(f, {
+    prepareRuntime: async output => {
+      if (++fills === 3) throw new Error('Brief fixture failure');
+      return { automationManifest: output, profileDirectory: f.root };
+    }
+  }), {
+    platform: 'win32', runtimeDirectory: path.join(f.root, 'runtime'),
+    spawn: () => { const child = fakeChild(); children.push(child); return child; }
+  });
+  await runtime.start();
+  ready(children[0]);
+  children[0].emit('exit', 0); // No stop was requested and the owner is current.
+  await poll();
+  assert.equal(children.length, 2);
+  ready(children[1]);
+  children[1].emit('exit', 1);
+  await poll();
+  assert.equal(fills, 2);
+  await poll();
+  assert.equal(fills, 3);
+  assert.equal(runtime.state().state, 'preparation-failed');
+  assert.equal(runtime.state().automaticNextLaunch, true);
+  for (let i = 0; i < 3; i++) await poll();
+  assert.equal(fills, 3);
+  await poll();
+  assert.equal(children.length, 3);
+  ready(children[2]);
+  now += 60_000;
+  children[2].emit('exit', 1);
+  await poll();
+  assert.equal(children.length, 4); // A stable watcher resets the backoff.
+  runtime.stop();
+  children[3].emit('exit', 0);
+  await runtime.stopped();
+  assert.equal(runtime.state().state, 'stopped');
+  assert.equal(runtime.state().automaticNextLaunch, false);
+});
+
 test('an options change during catalog preparation prevents an obsolete watcher', async t => {
   const f = fixture(t); let release, spawned = false;
   const runtime = createRuntimeHost({ directory: f.root }, {}, runtimeController(f, {
