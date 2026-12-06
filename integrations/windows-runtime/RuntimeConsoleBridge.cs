@@ -767,6 +767,10 @@ public static class RuntimeConsoleBridge {
             WindowKind(watchWindow.ToInt64(),pid,process.MainWindowHandle.ToInt64())!=watchKind))return "DevToolsIdentityChanged";
         var priorDialogs=PriorFileDialogs(pid);
         foreach(IntPtr prior in priorDialogs)if(IsWindowVisible(prior))return "ExistingFileDialog";
+        // Mark the attempt before sending Enter in case the watcher has to
+        // terminate this process before it can read the final JSON result.
+        Console.Error.WriteLine("CLAUDE_ZH_SUBMITTING");
+        Console.Error.Flush();
         focusStage="BeforeExecute"; foregroundIsDevTools=GetForegroundWindow()==handle; promptHasFocus=Same(prompt,AutomationElement.FocusedElement);
         if(!foregroundIsDevTools || !promptHasFocus)return "FocusChangedBeforeExecute";
         scriptSubmitted=true;
@@ -954,6 +958,14 @@ public static class RuntimeConsoleBridge {
     [STAThread] public static int Main(string[] args) {
         try {
             if((args.Length==1 || args.Length==2) && args[0]=="--self-test") { SelfTest(args.Length==2?Int32.Parse(args[1]):0); Console.WriteLine("{\"state\":\"SelfTestPassed\",\"cases\":"+checks+",\"uiActions\":0}"); return 0; }
+            if(args.Length==6 && args[0]=="--classify-window") {
+                using(var target=Process.GetProcessById(Int32.Parse(args[2]))) {
+                    string kind=ProcessIdentity(target,Path.GetFullPath(args[1]),Int64.Parse(args[3]))
+                        ?WindowKind(Int64.Parse(args[4]),target.Id,Int64.Parse(args[5])):null;
+                    Console.WriteLine("{\"state\":\"WindowClassified\",\"kind\":"+(kind==null?"null":"\""+kind+"\"")+"}");
+                }
+                return 0;
+            }
             bool activateClaude=args.Length>0 && args[args.Length-1]=="--activate-claude";
             if(activateClaude)Array.Resize(ref args,args.Length-1);
             int watchPid=0; long watchStart=0;
