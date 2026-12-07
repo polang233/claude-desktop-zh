@@ -181,7 +181,11 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
       watcher = undefined;
       // The child can exit cleanly after a failed owner check. Retry only if
       // this host still owns the registry and did not request a stop.
-      const retry = !active.stopping && ownsRegistry();
+      // Only self-heal a watcher that never reached the watching state (a real
+      // startup failure). Once it has injected, a later exit is usually the
+      // host retiring or the owner changing; restarting it would re-inject the
+      // whole UI, which users see as the interface flipping periodically.
+      const retry = !active.stopping && ownsRegistry() && watchingSince === undefined;
       if (retry) {
         if (watchingSince !== undefined && Date.now() - watchingSince >= WATCHER_STABLE_MS) restart = undefined;
         retryWatcher(revision);
