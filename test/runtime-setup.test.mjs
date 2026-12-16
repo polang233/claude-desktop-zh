@@ -19,6 +19,17 @@ function fixture(t, settings) {
   return { root, profile, state, target };
 }
 
+test('third-party setup accepts the new cloud providers and rejects unknown providers', t => {
+  const f = fixture(t, '{"allowDevTools":true}');
+  const file = path.join(f.profile, 'configLibrary', '11111111-1111-4111-8111-111111111111.json');
+  for (const inferenceProvider of ['anthropicAws', 'anthropicGoogleCloud']) {
+    fs.writeFileSync(file, JSON.stringify({ inferenceProvider }));
+    assert.equal(runtimeSetupStatus(f.profile).state, 'RuntimeSetupReady');
+  }
+  fs.writeFileSync(file, '{"inferenceProvider":"unknown"}');
+  assert.throws(() => runtimeSetupStatus(f.profile), /No 3p/);
+});
+
 test('first install waits for normal exit without creating profile or backup files', t => {
   const f = fixture(t, '{"other":true}'), before = fs.readFileSync(f.target);
   assert.equal(runtimeSetupStatus(f.profile).state, 'RuntimeSetupRequired');

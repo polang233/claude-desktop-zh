@@ -31,7 +31,7 @@ function preparationFailure(error) {
     message: '中文资源覆盖率需达到 90%。请更新语言资源后重新启用插件。'
   };
   if (/Gateway|No 3p/.test(text)) return {
-    failureCode: 'gateway-not-configured', message: '请先将 Claude 配置为第三方 Gateway 模式，再重新启用插件。'
+    failureCode: 'gateway-not-configured', message: '请先在 Claude 中配置 Gateway 或其他受支持的第三方推理服务，再重新启用插件。'
   };
   if (/Unsupported|anchor changed|Language runtime changed/.test(text)) return {
     failureCode: 'frontend-changed', message: '当前 Claude 的语言模块尚未适配，请检查插件更新。'

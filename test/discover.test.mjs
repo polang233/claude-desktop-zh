@@ -41,6 +41,19 @@ test('discovers one store install and its gateway without exposing the key', t =
   assert.match(defaultLayout(env).managedRoot, /claude-desktop-3p-zh[\\/]copy$/);
 });
 
+test('discovers cloud inference profiles without exposing credentials', t => {
+  const { env } = home(t);
+  const profile = path.join(env.LOCALAPPDATA, 'Claude-3p');
+  gateway(profile);
+  const file = path.join(profile, 'configLibrary', '00000000-0000-4000-8000-3369707a6801.json');
+  for (const inferenceProvider of ['anthropicAws', 'anthropicGoogleCloud']) {
+    fs.writeFileSync(file, JSON.stringify({ inferenceProvider, key: 'secret' }));
+    const found = discoverProfiles(env);
+    assert.equal(found.provider, inferenceProvider);
+    assert(!JSON.stringify(found).includes('secret'));
+  }
+});
+
 test('ambiguous or missing installations stay unresolved', t => {
   const { env } = home(t);
   assert.throws(() => discoverInstall(env, () => [], 'win32'), /No readable Claude/);

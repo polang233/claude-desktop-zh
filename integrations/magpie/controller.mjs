@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
-import { defaultLayout } from '../../lib/discover.mjs';
+import { defaultLayout, supportsRuntimeProvider } from '../../lib/discover.mjs';
 
 // Fixed CLI commands only. Explicit paths take priority; discovery is lazy so
 // restoring a managed copy never depends on the original app or gateway.
@@ -143,7 +143,7 @@ export function createController(options = {}, runProcess = runCLI) {
       busy = true;
       try {
         const detected = await command('detect');
-        if (!detected.configured3p || detected.provider !== 'gateway') throw new Error('Configure the original Claude for 3p Gateway first.');
+        if (!detected.configured3p || !supportsRuntimeProvider(detected.provider)) throw new Error('No 3p provider configured for Claude.');
         const config = configuration();
         const localCatalog = path.join(config.cwd, '.catalogs');
         const selectedCatalog = options.catalogDirectory ?? (fs.existsSync(localCatalog) ? localCatalog : catalog);

@@ -34,7 +34,9 @@
 
 先确认 Claude 已通过「文件 → 退出」完全退出；关闭窗口可能只是缩到托盘。Windows 通知也可能被系统通知设置隐藏。
 
-可在 magpie 中通过 `claude_zh_sync_status` 查看状态：`waiting-for-normal-exit` 表示仍在等待退出，`watching` 表示已准备好，`Applied` 表示本次中文已加载。
+可在 magpie 中通过 `claude_zh_sync_status` 查看状态。`waiting-for-normal-exit` 表示仍在等待退出，`watching` 表示已准备好，`Applied` 表示本次中文已加载。
+
+监听启动失败后最多重试三次。其他实例已持有监听锁、配置所有权变化或已进入监听的进程退出时，会停止重试。若页面提示监听已停止，请重新启用插件。已成功加载中文的窗口会跳过重复加载，切换语言后请正常退出并重新打开 Claude。
 
 ## 启动时弹出窗口
 

@@ -22,7 +22,9 @@ Simon Lydell. Its MIT license is included in lib/vendor/js-tokens.LICENSE.
 
 The optional built-in patch mode bundles the Windows installer and Chinese
 resources from javaht/claude-desktop-zh-cn at commit
-f23b0292646bdd912f759cec1096d9814ebb01ef. That material is MIT licensed,
+f23b0292646bdd912f759cec1096d9814ebb01ef. Frontend and dynamic Chinese
+catalogs were updated to 02ce4ffca24a873cc5d155247e886700ddda3763.
+These catalogs also provide a fallback for runtime loading. The material is MIT licensed,
 copyright (c) 2025 javaht. The license and provenance are included under
 vendor/javaht/. This project's wrapper only invokes the pinned installer after
 an explicit user confirmation and UAC prompt.

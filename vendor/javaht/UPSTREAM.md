@@ -6,6 +6,10 @@ mode.
 
 - Upstream: https://github.com/javaht/claude-desktop-zh-cn
 - Commit: `f23b0292646bdd912f759cec1096d9814ebb01ef`
+- The Simplified and Traditional Chinese `frontend-zh-*.json` and
+  `dynamic-zh-*.json` catalogs come from commit
+  `02ce4ffca24a873cc5d155247e886700ddda3763` and also serve as the
+  runtime fallback when compatible local catalogs are unavailable.
 - Installer: `scripts/install_windows.ps1`
 - Installer SHA-256 after normalizing CRLF to LF:
   `5f844f1fc26006f28607290edb88a7247cfa8bc8b4ab1ccc08acebf167462f70`

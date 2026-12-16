@@ -1,6 +1,6 @@
 # 安装 Claude 中文插件
 
-需要 Windows、magpie、Node.js 22 或以上版本，以及已配置第三方 Gateway 模式的 Claude Desktop。
+需要 Windows、magpie、Node.js 22 或以上版本，以及已配置第三方推理服务的 Claude Desktop。运行时优先使用兼容的本地语言包，也可使用插件随附的 javaht 简繁体词库。
 
 1. 在 magpie 插件页按 npm 包名 [`magpie-claude-zh`](https://www.npmjs.com/package/magpie-claude-zh) 添加，也可在「发现 → 非官方插件 · GitHub」中搜索 **claude-desktop-zh**。npm 页面列出当前发布版本。
 2. 保持默认简体和「启动时加载中文」开启。如果 Claude 已打开，通过 **File → Exit（文件 → 退出）** 正常退出。

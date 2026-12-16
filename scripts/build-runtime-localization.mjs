@@ -173,8 +173,8 @@ export function runtimePickerAutomationSource(locale, catalogSha256, successMark
     const spec=JSON.parse(new TextDecoder().decode(bytes));
     if(spec.locale!==desired)throw new Error('Wrong catalog locale.');
     const setup=['/setup-desktop-3p','/setup-desktop-3p/'].includes(location.pathname);
-    const heading=spec.base?.on79ZcGd72,search=spec.base?.pyTWlkS60A;
-    if(setup&&(!heading||heading==='Configure third-party inference'||!search||search==='Search settings'))throw new Error('Settings messages missing from the frontend catalog.');
+    const heading=spec.base?.on79ZcGd72??spec.base?.dvr19kcO16,search=spec.base?.pyTWlkS60A;
+    if(setup&&(!heading||heading==='Configure third-party inference'||heading==='Setup'||!search||search==='Search settings'))throw new Error('Settings messages missing from the frontend catalog.');
     if(!globalThis.claudeChineseRuntime)await (${activate})(spec);
     const deadline=Date.now()+15000;
     while(Date.now()<deadline){

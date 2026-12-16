@@ -70,6 +70,22 @@ test('independent CLI hosts share one catalog build and keep their own acknowled
   assert.deepEqual(fs.readdirSync(path.join(cache, 'zh-Hans')).sort(), ['catalog.json', 'index.json']);
 });
 
+test('runtime export falls back to the packaged catalogs for either locale without a local cache', t => {
+  const f = fixture(t);
+  const i18n = path.join(f.source, 'resources/ion-dist/i18n');
+  fs.writeFileSync(path.join(i18n, 'en-US.json'), JSON.stringify({ dvr19kcO16: 'Setup', pyTWlkS60A: 'Search settings' }));
+  const dynamic = JSON.parse(fs.readFileSync(new URL('../vendor/javaht/resources/dynamic-zh-CN.json', import.meta.url)));
+  fs.writeFileSync(path.join(i18n, 'dynamic/en-US.json'), JSON.stringify(dynamic));
+  for (const locale of ['zh-Hans', 'zh-Hant']) {
+    const output = path.join(f.root, locale + '.js');
+    const result = buildRuntimeLocalization(f.source, path.join(f.root, 'empty'), locale, output);
+    const spec = JSON.parse(fs.readFileSync(result.specOutput));
+    assert.equal(spec.base.pyTWlkS60A, locale === 'zh-Hans' ? '搜索设置' : '搜尋設定');
+    assert.notEqual(spec.base.dvr19kcO16, 'Setup');
+    assert.equal(fs.existsSync(path.join(f.root, 'empty')), false);
+  }
+});
+
 test('90% compatible official messages are accepted, and missing or incompatible messages keep English', t => {
   for (const matched of [1079, 1080, 1081]) {
     const f = fixture(t), output = path.join(f.root, 'coverage.js');
@@ -262,6 +278,10 @@ test('setup renderer acknowledges the localized heading and search control from 
     return { messages, errors, receipts: receipts.map(node => node.id) };
   }
   const base = {on79ZcGd72: '配置第三方推理', pyTWlkS60A: '搜索设置'};
+  const modern = {dvr19kcO16: '配置', pyTWlkS60A: '搜索设置'};
+  assert.deepEqual((await openWindow('配置', '搜索设置', modern)).receipts, [marker]);
+  assert.deepEqual((await openWindow('Setup', '搜索设置', modern)).receipts, []);
+  assert.match((await openWindow('Setup', '搜索设置', { ...modern, dvr19kcO16: 'Setup' })).errors[0], /Settings messages missing/);
   assert.deepEqual(await openWindow('配置第三方推理', '搜索设置', base), {messages: [marker], errors: [], receipts: [marker]});
   assert.deepEqual((await openWindow('配置第三方推理', 'Search settings', base)).receipts, []);
   assert.deepEqual((await openWindow('Configure third-party inference', '搜索设置', base)).receipts, []);
