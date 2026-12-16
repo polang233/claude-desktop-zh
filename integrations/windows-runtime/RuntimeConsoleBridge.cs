@@ -35,6 +35,7 @@ public static class RuntimeConsoleBridge {
     static int pickerVisibilityWaits;
     static bool scriptSubmitted;
     static IntPtr watchWindow;
+    const string AppliedProperty="Claude3pZhRuntime.Applied";
     static IntPtr submittedTools;
     static string watchKind;
     static Uri watchDocument;
@@ -134,6 +135,7 @@ public static class RuntimeConsoleBridge {
         if(watchKind=="setup")return SetupRoute(url);
         return watchDocument!=null && !SetupRoute(url) && url.AbsolutePath==watchDocument.AbsolutePath;
     }
+    public static bool WasApplied(long hwnd) { return GetProp(new IntPtr(hwnd),AppliedProperty)!=IntPtr.Zero; }
     public static bool MaySchedule(long hwnd,int pid,string kind,bool activate) {
         var foreground=GetForegroundWindow();
         if(foreground.ToInt64()==hwnd)return true;
@@ -561,6 +563,7 @@ public static class RuntimeConsoleBridge {
             try { target=Process.GetProcessById(watchPid); }
             catch(ArgumentException) { return "ApplicationExited"; }
             if(!Identity(target,exe,watchStart) || Pid(watchWindow)!=watchPid)return "ApplicationExited";
+            if(GetProp(watchWindow,AppliedProperty)!=IntPtr.Zero)return "AlreadyApplied";
             if(WindowKind(watchWindow.ToInt64(),watchPid,target.MainWindowHandle.ToInt64())!=watchKind)return "WindowNotReady";
             watchDocument=DocumentUri(watchWindow,watchPid);
             if(watchDocument==null && watchKind!="setup")return "WindowNotReady";
@@ -804,6 +807,9 @@ public static class RuntimeConsoleBridge {
             }
             catch(ElementNotAvailableException) { Thread.Sleep(200); continue; }
             if(acknowledged) {
+                // 窗口销毁时由系统清除，避免宿主更换后再次打开同一窗口的开发者工具。
+                if(watchWindow!=IntPtr.Zero && Pid(watchWindow)==pid && Identity(process,exe,started))
+                    SetProp(watchWindow,AppliedProperty,new IntPtr(1));
                 // Close only the exact DevTools window opened by this invocation.
                 if(ownsTools && Pid(GetForegroundWindow())==pid && EmptyPrompt(value.Current.Value) && IsWindowVisible(handle) && MatchingTools(Title(handle),(int)Pid(handle),pid))
                     PostMessage(handle,0x10,IntPtr.Zero,IntPtr.Zero);

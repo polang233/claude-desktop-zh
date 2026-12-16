@@ -121,7 +121,7 @@ test('default locale starts one hidden owner-bound watcher and stop uses a file'
   assert.equal(runtime.state().state, 'stopped');
 });
 
-test('watcher recovery backs off after brief launches and retries a failed rebuild', async t => {
+test('startup retries back off and stop after the watcher has begun watching', async t => {
   const f = fixture(t), children = [], polls = [];
   const originalTimeout = globalThis.setTimeout;
   let now = 0, fills = 0;
@@ -147,11 +147,9 @@ test('watcher recovery backs off after brief launches and retries a failed rebui
     spawn: () => { const child = fakeChild(); children.push(child); return child; }
   });
   await runtime.start();
-  ready(children[0]);
-  children[0].emit('exit', 0); // No stop was requested and the owner is current.
+  children[0].emit('exit', 1);
   await poll();
   assert.equal(children.length, 2);
-  ready(children[1]);
   children[1].emit('exit', 1);
   await poll();
   assert.equal(fills, 2);
@@ -164,15 +162,33 @@ test('watcher recovery backs off after brief launches and retries a failed rebui
   await poll();
   assert.equal(children.length, 3);
   ready(children[2]);
-  now += 60_000;
+  children[2].stdout.write('{"state":"Applied","applicationPid":42}\n');
   children[2].emit('exit', 1);
-  await poll();
-  assert.equal(children.length, 4); // A stable watcher resets the backoff.
-  runtime.stop();
-  children[3].emit('exit', 0);
-  await runtime.stopped();
+  for (let i = 0; i < 24; i++) await poll();
+  assert.equal(children.length, 3);
   assert.equal(runtime.state().state, 'stopped');
   assert.equal(runtime.state().automaticNextLaunch, false);
+  await runtime.stopped();
+});
+
+test('normal exit, mutex contention and owner loss stop immediately, startup failures have a finite budget', async t => {
+  for (const code of [0, 32, 33, 1]) {
+    const f = fixture(t), children = [];
+    const runtime = createRuntimeHost({ directory: f.root }, f.options, runtimeController(f), {
+      platform: 'win32', runtimeDirectory: path.join(f.root, 'runtime'), pollIntervalMs: 5,
+      spawn: () => {
+        const child = fakeChild();
+        children.push(child);
+        setImmediate(() => child.emit('exit', code));
+        return child;
+      }
+    });
+    await runtime.start();
+    await until(() => ['watcher-start-failed', 'stopped'].includes(runtime.state().state) && !runtime.state().automaticNextLaunch);
+    await new Promise(resolve => setTimeout(resolve, 35));
+    assert.equal(children.length, code === 1 ? 4 : 1);
+    await runtime.stopped();
+  }
 });
 
 test('an options change during catalog preparation prevents an obsolete watcher', async t => {

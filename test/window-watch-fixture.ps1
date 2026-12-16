@@ -1,8 +1,12 @@
-param([string]$Watcher,[string]$Scratch,[switch]$ExistingProcess,[switch]$Timeouts)
+param([string]$Watcher,[string]$Scratch,[switch]$ExistingProcess,[switch]$Timeouts,[switch]$PreviouslyApplied)
 $ErrorActionPreference='Stop'
 # Replace only desktop I/O. Exercise the shipped polling loop with a deterministic clock.
 class RuntimeConsoleBridge {
   static [int] $Round
+  static [bool] $Applied
+  static [bool] WasApplied([long]$window) {
+    return [RuntimeConsoleBridge]::Applied -and $window -eq 101 -and [RuntimeConsoleBridge]::Round -lt 6
+  }
   static [long[]] WindowHandles([int]$pidValue) {
     if ([RuntimeConsoleBridge]::Round -in @(0,1,4)) { return @(101) }
     return @(101,202)
@@ -34,6 +38,7 @@ function Invoke-Adapter {
   $events.Add(('{0}/{1}/{2}/{3}' -f $round,$window,$kind,$state))
   return @{applicationPid=$watchPid;applicationStartTicks=$watchStart;state=$state;scriptSubmitted=$submitted}
 }
+[RuntimeConsoleBridge]::Applied=[bool]$PreviouslyApplied
 $seen=[Collections.Generic.HashSet[string]]::new()
 $timedOut=[Collections.Generic.HashSet[string]]::new()
 $events=[Collections.Generic.List[string]]::new()

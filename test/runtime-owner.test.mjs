@@ -23,6 +23,7 @@ test('watcher retries before submission, remembers each HWND, and handles a reop
     ];
     assert.deepEqual(run(), ['0/101/main/FocusChanged', '1/101/main/Applied', ...later]);
     assert.deepEqual(run('-ExistingProcess'), later);
+    assert.deepEqual(run('-PreviouslyApplied'), later);
     assert.deepEqual(run('-Timeouts'), [
       '0/101/main/AdapterTimeout', '1/101/main/AdapterTimeout', '2/202/setup/AdapterTimeout',
       '5/202/setup/Applied', '6/101/main/Applied', '6/202/setup/Applied'
@@ -59,7 +60,7 @@ test('parent-bound watcher stops naturally when registry changes, with an inert 
       path.resolve('scripts/test-runtime-autoload.ps1'), '-Manifest', manifest, '-BuildDirectory', otherBuild, '-Watch'],
       { windowsHide: true, encoding: 'utf8', timeout: 10000 });
     assert.match(contender.stderr, /already owns this application/);
-    assert.notEqual(contender.status, 0);
+    assert.equal(contender.status, 32);
     assert.equal(fs.existsSync(otherBuild), false);
     fs.writeFileSync(registry, '{"plugins":[],"changed":true}');
     assert.equal(await closed, 0, stderr || stdout);

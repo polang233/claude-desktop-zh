@@ -55,7 +55,7 @@ function Test-Owner {
     return $parent.StartTime.ToUniversalTime().Ticks -eq $parentStartedTicks -and [string]::Equals([IO.Path]::GetFullPath($parent.Path),[IO.Path]::GetFullPath($ParentExecutable),[StringComparison]::OrdinalIgnoreCase) -and (Get-RuntimeHash $RegistryFile) -eq $RegistrySha256
   } catch { return $false }
 }
-if (!(Test-Owner)) { throw 'Plugin options changed before watcher startup.' }
+if (!(Test-Owner)) { exit 33 }
 $mutex=$null
 $owned=$false
 try {
@@ -69,8 +69,11 @@ try {
     do {
       try { $owned=$mutex.WaitOne(100) } catch [Threading.AbandonedMutexException] { $owned=$true }
     } while (!$owned -and $ParentProcessId -and (Test-Owner) -and (Get-Date) -lt $lockDeadline)
-    if (!$owned) { throw 'A runtime localization watcher already owns this application.' }
-    if (!(Test-Owner)) { throw 'Plugin options changed before adapter compilation.' }
+    if (!(Test-Owner)) { exit 33 }
+    if (!$owned) {
+      [Console]::Error.WriteLine('A runtime localization watcher already owns this application.')
+      exit 32
+    }
   }
   if (!$BuildDirectory) { $BuildDirectory=Join-Path $repo '.handoff/runtime-console-bridge' }
   [void][IO.Directory]::CreateDirectory($BuildDirectory)
@@ -259,7 +262,7 @@ try {
           [void]$present.Add($key)
           # A replacement watcher leaves existing windows alone. A setup window
           # opened later belongs to the new preference even in the same process.
-          if ($baseline) { [void]$seen.Add($key); continue }
+          if ($baseline -or [RuntimeConsoleBridge]::WasApplied($window)) { [void]$seen.Add($key); continue }
           if ($seen.Contains($key)) { continue }
           if (!(Test-WatchTarget $candidate.pid $candidate.ticks)) { break }
           $kind=Get-WatchWindowKind $window $candidate
