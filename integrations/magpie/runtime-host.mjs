@@ -15,7 +15,9 @@ const canonical = value => JSON.stringify(value && typeof value === 'object'
   : value);
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 const UPDATE_POLL_MS = 15_000;
-const WATCHER_STABLE_MS = 60_000;
+const MAX_STARTUP_RETRIES = 3;
+const WATCHER_BUSY = 32;
+const OWNER_LOST = 33;
 
 // Publish only fixed explanations. CLI errors can contain private paths or URLs.
 function preparationFailure(error) {
@@ -128,9 +130,11 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
   }
   function retryWatcher(revision) {
     const attempts = restart?.revision === revision ? restart.attempts + 1 : 1;
-    const delay = Math.min(pollInterval * 2 ** (attempts - 1), 300_000);
+    if (attempts > MAX_STARTUP_RETRIES) return false;
+    const delay = pollInterval * 2 ** (attempts - 1);
     restart = { revision, attempts, after: Date.now() + delay };
     attemptedRevision = undefined;
+    return true;
   }
   function startWatcher(config, base, run, bundle, revision) {
     const stopFile = path.join(run, 'stop');
@@ -151,7 +155,7 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
     const active = { stopFile, finished: new Promise(resolve => { resolveExit = resolve; }), stopping: false };
     watcher = active;
     publish({ ...current, state: 'starting' });
-    let output = '', watchingSince;
+    let output = '', reachedWatching = false;
     child.stdout.on('data', chunk => {
       if (watcher !== active || active.stopping) return;
       output = (output + chunk.toString()).slice(-32768);
@@ -159,7 +163,8 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
       while ((end = output.indexOf('\n')) >= 0) {
         const line = output.slice(0, end).trim(); output = output.slice(end + 1);
         if (line.startsWith('Watching original Claude')) {
-          watchingSince ??= Date.now();
+          reachedWatching = true;
+          restart = undefined;
           publish({ ...current, state: 'watching', automaticNextLaunch: true });
         } else if (line.startsWith('{')) {
           try {
@@ -179,18 +184,19 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
     function ended(exitCode) {
       if (watcher !== active) return;
       watcher = undefined;
-      // The child can exit cleanly after a failed owner check. Retry only if
-      // this host still owns the registry and did not request a stop.
-      // Only self-heal a watcher that never reached the watching state (a real
-      // startup failure). Once it has injected, a later exit is usually the
-      // host retiring or the owner changing; restarting it would re-inject the
-      // whole UI, which users see as the interface flipping periodically.
-      const retry = !active.stopping && ownsRegistry() && watchingSince === undefined;
-      if (retry) {
-        if (watchingSince !== undefined && Date.now() - watchingSince >= WATCHER_STABLE_MS) restart = undefined;
-        retryWatcher(revision);
+      if (stopRequested) {
+        publish({ ...current, state: 'stopped', progress: undefined, exitCode, automaticNextLaunch: false });
+      } else if (!active.stopping && ownsRegistry()) {
+        // 已进入监听的进程可能已提交脚本。仅重试尚未开始监听的启动故障。
+        const startupFailure = !reachedWatching && exitCode !== 0 && exitCode !== WATCHER_BUSY && exitCode !== OWNER_LOST;
+        const retry = startupFailure && retryWatcher(revision);
+        let message;
+        if (exitCode === WATCHER_BUSY) message = '已有其他监听器负责此应用。';
+        else if (retry) message = '监听启动失败，稍后自动重试。';
+        else message = '监听已停止。请重新启用插件以恢复自动加载。';
+        publish({ ...current, state: startupFailure ? 'watcher-start-failed' : 'stopped',
+          message, progress: undefined, exitCode, automaticNextLaunch: retry });
       }
-      if (stopRequested || retry) publish({ ...current, state: stopRequested ? 'stopped' : 'watcher-start-failed', progress: undefined, exitCode, automaticNextLaunch: retry });
       resolveExit();
     }
     child.once('error', () => ended());
@@ -250,8 +256,7 @@ export function createRuntimeHost(input, options, controller, dependencies = {})
   function cycle() {
     pending = reconcile().catch(error => {
       if (!stopRequested && !ownerChanged) {
-        const retry = restart !== undefined && attemptedRevision === restart.revision;
-        if (retry) retryWatcher(restart.revision);
+        const retry = restart !== undefined && attemptedRevision === restart.revision && retryWatcher(restart.revision);
         publish({ ...current, state: 'preparation-failed', automaticNextLaunch: retry, ...preparationFailure(error) });
       }
     }).then(() => {
