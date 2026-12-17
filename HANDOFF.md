@@ -1,5 +1,13 @@
 # 开发交接
 
+## 2026-12-17 发布 1.3.0
+
+合并了 [@pawamamama](https://github.com/pawamamama) 的 [PR #12](https://github.com/polang233/claude-desktop-zh/pull/12)，限制监听启动重试，跳过已经加载中文的窗口。新增 Claude 19 设置页及第三方推理配置识别，运行时可回退到随包的 javaht 简繁体词库。
+
+Windows 实机使用隔离喜鹊宿主，Claude 19.28495.1 主窗口和两个独立设置窗口均收到中文加载回执。曾有一次文件选择时失去焦点，正常重开后通过。候选分支的 Windows、Ubuntu 和 macOS 检查均通过。 [候选检查](https://github.com/polang233/claude-desktop-zh/actions/runs/49853901592)
+
+标签 `v1.3.0` 指向 `cc7e135`。npm `latest` 为 `1.3.0`，npm、GitHub Release 与本地测试包均为 6,029,022 字节，SHA-256 为 `020fad351f7a49630ba6bd9767195c260eddf0848f5965981902f81097925e50`。
+
 ## 2026-12-07 发布 1.2.2
 
 窗口识别和注入都有超时保护，原窗口消失后会重新扫描。监听器异常退出后自动恢复，连续失败延长重试间隔。贡献者 `pawamamama` 的原始提交和 GitHub 更新说明署名均已保留。 [PR #10](https://github.com/polang233/claude-desktop-zh/pull/10) · [PR #11](https://github.com/polang233/claude-desktop-zh/pull/11)

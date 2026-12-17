@@ -1,8 +1,8 @@
 # npm 发布与插件收录
 
-项目为 `claude-desktop-zh`，npm 包为 `magpie-claude-zh`，当前版本为 `1.2.2`。
+项目为 `claude-desktop-zh`，npm 包为 `magpie-claude-zh`，当前版本为 `1.3.0`。
 
-1.2.2 已发布，npm 的 `latest` 指向 1.2.2，两处下载包的 SHA-256 一致。 [npm](https://www.npmjs.com/package/magpie-claude-zh/v/1.2.2) · [GitHub Release](https://github.com/polang233/claude-desktop-zh/releases/tag/v1.2.2)
+1.3.0 已发布，npm 的 `latest` 指向 1.3.0。两个平台的下载包逐字节一致。 [npm](https://www.npmjs.com/package/magpie-claude-zh/v/1.3.0) · [GitHub Release](https://github.com/polang233/claude-desktop-zh/releases/tag/v1.3.0)
 
 ## 发布内容
 
@@ -34,7 +34,7 @@ npm pack --pack-destination <release-dir>
 
 ```sh
 npm login --registry=https://registry.npmjs.org/
-npm publish <release-dir>/magpie-claude-zh-1.2.2.tgz --access public
+npm publish <release-dir>/magpie-claude-zh-1.3.0.tgz --access public
 ```
 
 发布后核对 npm 的版本、repository、main、magpie.icon，并在真实 magpie 中刷新列表、安装、确认默认简体。首次准备及下次原入口启动按[安装步骤](first-install.md)验收。

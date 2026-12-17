@@ -1,5 +1,9 @@
 # 当前状态
 
+2026-12-17 发布 `1.3.0`。Windows 实测 Claude Desktop 19.28495.1 主窗口和第三方推理设置窗口均加载简体中文。切换焦点曾中断一次文件选择，正常重开后通过。喜鹊 0.1.6157、0.1.6633 的插件宿主通过工具注册与侧栏接口测试。npm 和 GitHub Release 的下载包逐字节一致。 [更新说明](https://github.com/polang233/claude-desktop-zh/releases/tag/v1.3.0)
+
+## 历史验证
+
 2026-12-07 发布 `1.2.2`，修复 Claude 窗口消失后重扫和运行时监听器异常退出后恢复。标签通过 Windows、macOS、Ubuntu 检查，npm 与 GitHub Release 压缩包的 SHA-256 一致。 [更新说明](https://github.com/polang233/claude-desktop-zh/releases/tag/v1.2.2)
 
 2026-11-28，版本 `1.2.1` 已发布。Windows 默认使用运行时方式加载中文；新增随包固定并校验的 javaht 内置补丁方式，包含独立恢复器，可从备份还原应用文件与 `cowork-svc.exe`。合并 PR #9 后，监听器以进程级 `-ExecutionPolicy Bypass` 启动，不再受用户 `Restricted` 执行策略影响。
