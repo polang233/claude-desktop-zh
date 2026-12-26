@@ -32,14 +32,15 @@ function buildAsar(entries) {
   return Buffer.concat([prefix, json, Buffer.alloc(padding), ...data]);
 }
 
-function fixture() {
+function fixture({ embedded = false, extra = [] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-zh-asar-'));
   const app = path.join(root, 'package', 'app');
   const resources = path.join(app, 'resources');
   fs.mkdirSync(resources, { recursive: true });
   fs.writeFileSync(path.join(app, 'claude.exe'), '');
   fs.writeFileSync(path.join(resources, 'app.asar'), 'app');
-  const english = Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [`key-${index}`, `English ${index}`]));
+  const english = Object.fromEntries(Array.from({ length: embedded ? 1010 : 1000 }, (_, index) =>
+    [embedded ? 'msg' + String(index).padStart(7, '0') : `key-${index}`, `English ${index}`]));
   const dynamicEnglish = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`dynamic-${index}`, `Dynamic ${index}`]));
   const chinese = Object.fromEntries(Object.keys(english).map((key, index) => [key, `中文 ${index}`]));
   const dynamicChinese = Object.fromEntries(Object.keys(dynamicEnglish).map((key, index) => [key, `动态 ${index}`]));
@@ -48,7 +49,15 @@ function fixture() {
   fs.writeFileSync(path.join(resources, 'ion-dist.asar'), buildAsar([
     ['assets/v1/shared-99-test.js', runtime],
     ['assets/v1/selector-test.js', selector],
-    ['i18n/en-US.json', JSON.stringify(english)],
+    ...embedded ? [
+      ['i18n/de-DE.json', JSON.stringify(Object.fromEntries(Object.keys(english).map(key => [key, 'Referenz'])))],
+      ['assets/v1/defaults.js', Object.entries(english).map(([id, message], i) => {
+        if (i === 0) return `f({id:"${id}",defaultMessage:"Quoted \\"text\\""})`;
+        if (i === 1) return `f({defaultMessage:"Hello {name}",id:"${id}"})`;
+        return `f("${message}","${id}")`;
+      }).join(';')]
+    ] : [['i18n/en-US.json', JSON.stringify(english)]],
+    ...extra,
     ['i18n/dynamic/en-US.json', JSON.stringify(dynamicEnglish)]
   ]));
   const catalogs = path.join(root, 'catalogs');
@@ -89,4 +98,29 @@ test('exports a runtime spec from a packed frontend and current catalogs', () =>
   assert.equal(Object.keys(spec.base).length, 1000);
   assert.equal(Object.keys(spec.dynamic).length, 12);
   assert.notEqual(root, '');
+});
+
+test('exports embedded defaults without executing JS or guessing ambiguous IDs', t => {
+  const { root, app, catalogs } = fixture({ embedded: true, extra: [
+    ['assets/v1/more.js', 'throw Error();f("conflict","msg0000002");f("unknown","unknown000");/* f("fake","msg0000003") */']
+  ] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { base } = runtimeSpec(app, catalogs, 'zh-Hans');
+  assert.equal(base.msg0000000, '中文 0');
+  assert.equal(base.msg0000001, 'Hello {name}'); // ICU mismatch keeps the original.
+  assert.equal(Object.hasOwn(base, 'msg0000002'), false);
+  assert.equal(base.msg0000003, '中文 3');
+  assert.equal(Object.hasOwn(base, 'unknown000'), false);
+});
+
+test('rejects insufficient embedded defaults and never masks malformed English JSON', t => {
+  const conflicts = Array.from({ length: 20 }, (_, i) => `f("other","msg${String(i).padStart(7, '0')}")`).join(';');
+  for (const [file, text, reason] of [
+    ['assets/v1/conflicts.js', conflicts, /insufficient unambiguous/],
+    ['i18n/en-US.json', '{', SyntaxError]
+  ]) {
+    const { root, app, catalogs } = fixture({ embedded: true, extra: [[file, text]] });
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    assert.throws(() => runtimeSpec(app, catalogs, 'zh-Hans'), reason);
+  }
 });

@@ -22,6 +22,9 @@ const OWNER_LOST = 33;
 // Publish only fixed explanations. CLI errors can contain private paths or URLs.
 function preparationFailure(error) {
   const text = error instanceof Error ? error.message : '';
+  if (/Unsupported embedded English catalog/.test(text)) return {
+    failureCode: 'unsupported-english-catalog', message: '当前 Claude 版本的内嵌英文词库无法可靠识别。请检查插件更新。'
+  };
   if (/Official catalog returned HTTP 403/.test(text)) return {
     failureCode: 'catalog-download-denied',
     message: '官方语言文件下载被拒绝。现有中文资源不足，请稍后重新启用插件重试。'
