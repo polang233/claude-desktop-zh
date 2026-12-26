@@ -195,13 +195,13 @@ test('explicit discovery paths override ambiguous globals and resolve matching g
   assert.deepEqual(override.issues, []);
 });
 
-function squirrel(env, version, unpackArchive) {
+function squirrel(env, version, unpackArchive, unpackSize = 3) {
   const dir = path.join(env.LOCALAPPDATA, 'AnthropicClaude', 'app-' + version);
   fs.mkdirSync(path.join(dir, 'resources'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'claude.exe'), 'fixture');
   for (const file of ['app.asar', 'ion-dist.asar']) {
     const files = file === unpackArchive
-      ? { native: { files: { 'addon.node': { unpacked: true, size: 3 } } } }
+      ? { native: { files: { 'addon.node': { unpacked: true, size: unpackSize } } } }
       : { entry: { offset: '0', size: 3 } };
     const table = Buffer.from(JSON.stringify({ files }));
     const header = Buffer.alloc(16);
@@ -259,4 +259,39 @@ test('Squirrel waits for complete external files in both archives', t => {
     fs.writeFileSync(external, 'abc');
     assert.equal(lookup(), next);
   }
+});
+
+test('Squirrel allows only verified certificate growth beyond an ASAR native size', t => {
+  const { env } = home(t);
+  const old = squirrel(env, '20.9.1');
+  const expected = 512;
+  const next = squirrel(env, '20.10.1', 'app.asar', expected);
+  const file = path.join(next, 'resources', 'app.asar.unpacked', 'native', 'addon.node');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const version = exe => path.basename(path.dirname(exe)).slice(4);
+  const verify = () => true;
+  const lookup = signature => discoverInstall(env, () => [], 'win32', version, signature).source;
+  const pe = Buffer.alloc(544);
+  pe.writeUInt16LE(0x5a4d, 0);
+  pe.writeUInt32LE(64, 0x3c);
+  pe.writeUInt32LE(0x4550, 64);
+  pe.writeUInt16LE(240, 64 + 20);
+  const optional = 64 + 24;
+  pe.writeUInt16LE(0x20b, optional);
+  pe.writeUInt32LE(16, optional + 108);
+  pe.writeUInt32LE(504, optional + 112 + 32); // Already signed at the ASAR size.
+  pe.writeUInt32LE(40, optional + 112 + 36); // Re-signing grows the table.
+  fs.writeFileSync(file, pe);
+  assert.equal(lookup(() => false), old);
+  assert.equal(lookup(null), old);
+  assert.equal(lookup(verify), next);
+  // Reject trailing data, non-PE, and newly signed payload growth.
+  fs.writeFileSync(file, Buffer.concat([pe, Buffer.from([0])]));
+  assert.equal(lookup(verify), old);
+  fs.writeFileSync(file, Buffer.alloc(pe.length));
+  assert.equal(lookup(verify), old);
+  pe.writeUInt32LE(520, optional + 112 + 32);
+  pe.writeUInt32LE(24, optional + 112 + 36);
+  fs.writeFileSync(file, pe);
+  assert.equal(lookup(verify), old);
 });

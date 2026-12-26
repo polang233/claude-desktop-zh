@@ -8,7 +8,7 @@ mode.
 - Commit: `f23b0292646bdd912f759cec1096d9814ebb01ef`
 - The Simplified Chinese `frontend-zh-CN.json` catalog comes from commit
   `a687e34b08f3f26928dcb46cd3e83085be650a67` (MIT, same upstream).
-  The Traditional Chinese rontend-zh-TW.json catalog comes from commit
+  The Traditional Chinese `frontend-zh-TW.json` catalog comes from commit
   `b57e76e692bf255ec2356dfd018f521e9a6c1d1e` (MIT, same upstream).
   Both dynamic catalogs come from commit
   `02ce4ffca24a873cc5d155247e886700ddda3763`. These catalogs serve as the

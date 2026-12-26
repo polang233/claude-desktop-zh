@@ -6,6 +6,8 @@
 
 官方 Windows x64 MSIX 20.3155.1 已下载至隔离目录并解包，Claude.exe Authenticode 为 Valid（Anthropic, PBC）。CLI inspect 识别打包前端；简体、繁体 runtime-export 均输出 43514 条基础、42 条动态词条（含英文回退），不修改应用或 profile。旧繁体词库不足 90%，刷新后通过；官方词库下载返回 404。此处不是实际窗口加载测试，也没有安装、启动或修改用户的 Claude 应用。macOS 最新官方 DMG 下载入口同为 20.3155.1；macOS 自动加载仍未实现。
 
+官方标准 MSIX 解包的原生 PE 外置文件使用 Authenticode 签名后的大小（包括微软已签名文件再签名），可能比 ASAR 表中的预签名大小大；仅在完整 PE 证书表且签名有效、发布者匹配 Anthropic 或 Microsoft 时接受追加的签名，不接受截断、缺失、普通超长或链接路径。把官方 MSIX 的资源复制到隔离 Squirrel 布局（将 ZIP 的 `%40ant` 路径还原为 `@ant`，不改程序文件），真实签名验证后发现选中 20.3155.1 并跳过故意截断的新版目录。此为真实资源的模拟目录验收，不是官网安装器运行或非 Store 客户端实际冷启动。
+
 ## 2026-12-17 发布 1.3.0
 
 合并了 [@pawamamama](https://github.com/pawamamama) 的 [PR #12](https://github.com/polang233/claude-desktop-zh/pull/12)，限制监听启动重试，跳过已经加载中文的窗口。新增 Claude 19 设置页及第三方推理配置识别，运行时可回退到随包的 javaht 简繁体词库。
