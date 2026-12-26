@@ -124,3 +124,14 @@ test('rejects insufficient embedded defaults and never masks malformed English J
     assert.throws(() => runtimeSpec(app, catalogs, 'zh-Hans'), reason);
   }
 });
+
+test('array elements do not conflict with embedded English messages', t => {
+  const { root, app, catalogs } = fixture({ embedded: true, extra: [
+    ['assets/v1/data.js', 'const a=["other","msg0000002"];g([0,"other","msg0000003"],[f("different","msg0000004")])']
+  ] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { base } = runtimeSpec(app, catalogs, 'zh-Hans');
+  assert.equal(base.msg0000002, '中文 2');
+  assert.equal(base.msg0000003, '中文 3');
+  assert.equal(Object.hasOwn(base, 'msg0000004'), false); // Genuine call inside an array.
+});
