@@ -331,6 +331,7 @@ test('disabled or unsupported modes never prepare catalogs or start a process', 
 test('preparation failures publish actionable explanations without private CLI diagnostics', async t => {
   for (const [error, code, message] of [
     ['Error: Official catalog returned HTTP 403. private-token', 'catalog-download-denied', /下载被拒绝/],
+    ['Error: Unsupported embedded English catalog: private-path', 'unsupported-english-catalog', /内嵌英文词库/],
     ['Missing compatible zh-Hans base/dynamic catalogs. private-path', 'catalog-coverage-low', /90%/],
     ['No 3p Gateway profile found. private-path', 'gateway-not-configured', /Gateway/],
     ['Unsupported language-store export. private-path', 'frontend-changed', /尚未适配/],
