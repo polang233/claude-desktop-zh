@@ -195,17 +195,20 @@ test('explicit discovery paths override ambiguous globals and resolve matching g
   assert.deepEqual(override.issues, []);
 });
 
-function squirrel(env, version) {
+function squirrel(env, version, unpackArchive) {
   const dir = path.join(env.LOCALAPPDATA, 'AnthropicClaude', 'app-' + version);
   fs.mkdirSync(path.join(dir, 'resources'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'claude.exe'), 'fixture');
-  const table = Buffer.from(JSON.stringify({ files: { entry: { offset: '0', size: 3 } } }));
-  const header = Buffer.alloc(16);
-  header.writeUInt32LE(4);
-  header.writeUInt32LE(table.length + 8, 4);
-  header.writeUInt32LE(table.length + 4, 8);
-  header.writeUInt32LE(table.length, 12);
   for (const file of ['app.asar', 'ion-dist.asar']) {
+    const files = file === unpackArchive
+      ? { native: { files: { 'addon.node': { unpacked: true, size: 3 } } } }
+      : { entry: { offset: '0', size: 3 } };
+    const table = Buffer.from(JSON.stringify({ files }));
+    const header = Buffer.alloc(16);
+    header.writeUInt32LE(4);
+    header.writeUInt32LE(table.length + 8, 4);
+    header.writeUInt32LE(table.length + 4, 8);
+    header.writeUInt32LE(table.length, 12);
     fs.writeFileSync(path.join(dir, 'resources', file), Buffer.concat([header, table, Buffer.from('abc')]));
   }
   return dir;
@@ -239,4 +242,21 @@ test('Squirrel does not hide independent installations or change non-Windows dis
   app(path.join(env.LOCALAPPDATA, 'Programs', 'Claude'));
   assert.throws(() => discoverInstall(env, () => [], 'win32', () => '20.9.1'), /More than one/);
   assert.throws(() => discoverInstall(env, () => [], 'linux', () => '20.9.1'), /No readable/);
+});
+
+test('Squirrel waits for complete external files in both archives', t => {
+  const { env } = home(t);
+  const old = squirrel(env, '20.9.1');
+  const lookup = () => discoverInstall(env, () => [], 'win32',
+    exe => path.basename(path.dirname(exe)).slice(4)).source;
+  for (const file of ['app.asar', 'ion-dist.asar']) {
+    const next = squirrel(env, '20.10.1.2', file);
+    const external = path.join(next, 'resources', file + '.unpacked', 'native', 'addon.node');
+    assert.equal(lookup(), old);
+    fs.mkdirSync(path.dirname(external), { recursive: true });
+    fs.writeFileSync(external, 'ab');
+    assert.equal(lookup(), old);
+    fs.writeFileSync(external, 'abc');
+    assert.equal(lookup(), next);
+  }
 });
