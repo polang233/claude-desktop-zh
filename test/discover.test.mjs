@@ -194,3 +194,69 @@ test('explicit discovery paths override ambiguous globals and resolve matching g
   assert.equal(override.gatewayProfile, path.join(root, 'explicit.json'));
   assert.deepEqual(override.issues, []);
 });
+
+function squirrel(env, version, unpackArchive) {
+  const dir = path.join(env.LOCALAPPDATA, 'AnthropicClaude', 'app-' + version);
+  fs.mkdirSync(path.join(dir, 'resources'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'claude.exe'), 'fixture');
+  for (const file of ['app.asar', 'ion-dist.asar']) {
+    const files = file === unpackArchive
+      ? { native: { files: { 'addon.node': { unpacked: true, size: 3 } } } }
+      : { entry: { offset: '0', size: 3 } };
+    const table = Buffer.from(JSON.stringify({ files }));
+    const header = Buffer.alloc(16);
+    header.writeUInt32LE(4);
+    header.writeUInt32LE(table.length + 8, 4);
+    header.writeUInt32LE(table.length + 4, 8);
+    header.writeUInt32LE(table.length, 12);
+    fs.writeFileSync(path.join(dir, 'resources', file), Buffer.concat([header, table, Buffer.from('abc')]));
+  }
+  return dir;
+}
+
+test('closed Squirrel app selects newest complete verified version and follows upgrades', t => {
+  const { env } = home(t);
+  const old = squirrel(env, '20.9.1');
+  const next = squirrel(env, '20.10.1');
+  squirrel(env, '20.99.0.old');
+  squirrel(env, '20.11.0');
+  squirrel(env, '21.0.0');
+  fs.truncateSync(path.join(next, 'resources', 'ion-dist.asar'), 16);
+  const seen = [];
+  const lookup = () => discoverInstall(env, () => [], 'win32', exe => {
+    const version = path.basename(path.dirname(exe)).slice(4);
+    seen.push(version);
+    if (version === '21.0.0') throw new Error('unverified publisher');
+    return version === '20.11.0' ? '20.1.0' : version;
+  });
+  assert.deepEqual(lookup(), { source: old, kind: 'squirrel' });
+  assert.deepEqual(seen, ['21.0.0', '20.11.0', '20.9.1']);
+  squirrel(env, '20.10.1');
+  assert.equal(lookup().source, next);
+  assert.throws(() => discoverInstall(env, () => [], 'win32', () => null), /No readable/);
+});
+
+test('Squirrel does not hide independent installations or change non-Windows discovery', t => {
+  const { env } = home(t);
+  squirrel(env, '20.9.1');
+  app(path.join(env.LOCALAPPDATA, 'Programs', 'Claude'));
+  assert.throws(() => discoverInstall(env, () => [], 'win32', () => '20.9.1'), /More than one/);
+  assert.throws(() => discoverInstall(env, () => [], 'linux', () => '20.9.1'), /No readable/);
+});
+
+test('Squirrel waits for complete external files in both archives', t => {
+  const { env } = home(t);
+  const old = squirrel(env, '20.9.1');
+  const lookup = () => discoverInstall(env, () => [], 'win32',
+    exe => path.basename(path.dirname(exe)).slice(4)).source;
+  for (const file of ['app.asar', 'ion-dist.asar']) {
+    const next = squirrel(env, '20.10.1.2', file);
+    const external = path.join(next, 'resources', file + '.unpacked', 'native', 'addon.node');
+    assert.equal(lookup(), old);
+    fs.mkdirSync(path.dirname(external), { recursive: true });
+    fs.writeFileSync(external, 'ab');
+    assert.equal(lookup(), old);
+    fs.writeFileSync(external, 'abc');
+    assert.equal(lookup(), next);
+  }
+});
