@@ -1,5 +1,11 @@
 # 开发交接
 
+## 2026-12-26 1.3.1 候选验证
+
+保留 Natura-a 的 #15/#16 提交，修复 Windows 非 Store Squirrel 安装目录冷发现、ASAR 外置文件完整性检查，以及无独立英文 JSON 时的内嵌词条提取（避免普通数组相邻字符串误匹配）。同步 MIT 上游 javaht 的繁体前端词库，保持既有 ICU 和覆盖率门槛。
+
+官方 Windows x64 MSIX 20.3155.1 已下载至隔离目录并解包，Claude.exe Authenticode 为 Valid（Anthropic, PBC）。CLI inspect 识别打包前端；简体、繁体 runtime-export 均输出 43514 条基础、42 条动态词条（含英文回退），不修改应用或 profile。旧繁体词库不足 90%，刷新后通过；官方词库下载返回 404。此处不是实际窗口加载测试，也没有安装、启动或修改用户的 Claude 应用。macOS 最新官方 DMG 下载入口同为 20.3155.1；macOS 自动加载仍未实现。
+
 ## 2026-12-17 发布 1.3.0
 
 合并了 [@pawamamama](https://github.com/pawamamama) 的 [PR #12](https://github.com/polang233/claude-desktop-zh/pull/12)，限制监听启动重试，跳过已经加载中文的窗口。新增 Claude 19 设置页及第三方推理配置识别，运行时可回退到随包的 javaht 简繁体词库。
