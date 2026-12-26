@@ -1,0 +1,36 @@
+name: macOS runtime compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/1.3.1']
+permissions:
+  contents: read
+jobs:
+  inspect-official-macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Inspect official app without installing or launching
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/claude-compat"
+          mkdir -p "$base/mount" "$base/catalogs"
+          url=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://api.anthropic.com/api/desktop/darwin/universal/dmg/latest/redirect)
+          case "$url" in https://downloads.claude.ai/releases/darwin/universal/*/*.dmg) ;; *) echo 'Unexpected official download URL'; exit 1;; esac
+          echo "$url"
+          curl -fSL --max-time 300 -o "$base/Claude.dmg" "$url"
+          shasum -a 256 "$base/Claude.dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$base/mount" "$base/Claude.dmg"
+          trap 'hdiutil detach "$base/mount"' EXIT
+          app="$base/mount/Claude.app"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist"
+          codesign --verify --deep --strict "$app"
+          node bin/claude-3p-zh.mjs inspect --source "$app"
+          for locale in zh-Hans zh-Hant; do
+            node bin/claude-3p-zh.mjs runtime-export --source "$app" --locale "$locale" --catalog-dir "$base/catalogs" --output "$base/$locale.js"
+          done
