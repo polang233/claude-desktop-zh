@@ -2,7 +2,7 @@ name: macOS runtime compatibility
 on:
   workflow_dispatch:
   push:
-    branches: ['release/1.3.1']
+    branches: ['ci/1.3.1-macos-intel']
 concurrency:
   group: macos-runtime-compat-${{ github.ref }}
   cancel-in-progress: true
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   inspect-official-macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
