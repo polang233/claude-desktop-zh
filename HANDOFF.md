@@ -1,5 +1,11 @@
 # 开发交接
 
+## 2026-12-27 1.3.2 并发运行时导出修复
+
+1.3.1 的 macOS ARM 标签 CI 在四个 CLI 进程共享词库缓存时出现 `listen EEXIST`。[故障日志](https://github.com/polang233/claude-desktop-zh/actions/runs/51959639532/job/160649732219) 显示 pathname socket 竞争，而旧锁只重试 `EADDRINUSE`。1.3.2 将 pathname socket 的 `EEXIST` 纳入原有有界重试及非阻塞分支；不删除其他进程的 socket，不扩大到权限错误。新增故障注入回归；真实独立 CLI 共享缓存的测试在 macOS 重复十轮、其他平台三轮，继续校验每个进程的确认标识、独立文件和哈希。
+
+此次不改语言包、应用发现和注入流程。1.3.1 的 Windows x64 MSIX 和 macOS Universal DMG 20.3155.1 官方资源静态验收仍见下文及 [1.3.1 发布说明](https://github.com/polang233/claude-desktop-zh/releases/tag/v1.3.1)；真实客户端界面、macOS 自动加载仍不在已验证范围。
+
 ## 2026-12-26 1.3.1 候选验证
 
 保留 Natura-a 的 #15/#16 提交，修复 Windows 非 Store Squirrel 安装目录冷发现、ASAR 外置文件完整性检查，以及无独立英文 JSON 时的内嵌词条提取（避免普通数组相邻字符串误匹配）。同步 MIT 上游 javaht 的繁体前端词库，保持既有 ICU 和覆盖率门槛。

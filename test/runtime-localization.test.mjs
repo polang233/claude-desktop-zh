@@ -37,25 +37,38 @@ test('independent CLI hosts share one catalog build and keep their own acknowled
   fs.writeFileSync(path.join(f.source, 'Claude.exe'), 'fixture');
   const cache = path.join(f.root, 'catalog-cache');
   const cli = fileURLToPath(new URL('../bin/claude-3p-zh.mjs', import.meta.url));
-  const run = async name => {
+  const run = async (name, runtimeCache = cache) => {
     const output = path.join(f.root, name + '.js');
     const args = [cli, 'runtime-export', '--source', f.source, '--catalog-dir', f.catalogs,
-      '--locale', 'zh-Hans', '--output', output, '--runtime-cache', cache];
+      '--locale', 'zh-Hans', '--output', output, '--runtime-cache', runtimeCache];
     const { stdout } = await promisify(execFile)(process.execPath, args, { windowsHide: true });
     const result = JSON.parse(stdout);
     return { ...result, manifest: JSON.parse(fs.readFileSync(result.automationManifest)) };
   };
-  const hosts = await Promise.all(['first', 'second', 'third', 'fourth'].map(run));
-  assert.equal(hosts.filter(host => !host.reused).length, 1);
-  assert.equal(new Set(hosts.map(host => host.manifest.successMarker)).size, 4);
-  const specs = hosts.map(host => host.manifest.catalogFile);
-  assert.equal(new Set(specs).size, 4);
+  const names = ['first', 'second', 'third', 'fourth'];
+  function verifyBatch(hosts) {
+    assert.equal(hosts.filter(host => !host.reused).length, 1);
+    assert.equal(new Set(hosts.map(host => host.manifest.successMarker)).size, names.length);
+    const specs = hosts.map(host => host.manifest.catalogFile);
+    assert.equal(new Set(specs).size, names.length);
+    const digest = sha256(fs.readFileSync(specs[0]));
+    for (const { manifest } of hosts) {
+      assert.equal(manifest.catalogSha256, digest);
+      assert.equal(sha256(fs.readFileSync(manifest.catalogFile)), digest);
+      assert.equal(sha256(fs.readFileSync(manifest.payload)), manifest.payloadSha256);
+    }
+    return specs;
+  }
+  // Exercise actual independent CLI processes against a fresh shared cache each
+  // round; the concurrent pathname bind race was observed on macOS.
+  const rounds = process.platform === 'darwin' ? 10 : 3;
+  for (let round = 1; round < rounds; round++) {
+    const newCache = path.join(f.root, 'catalog-cache-' + round);
+    verifyBatch(await Promise.all(names.map(name => run(name + '-' + round, newCache))));
+  }
+  const specs = verifyBatch(await Promise.all(names.map(name => run(name))));
   const firstData = fs.readFileSync(specs[0]);
   const digest = sha256(firstData);
-  for (const { manifest } of hosts) {
-    assert.equal(manifest.catalogSha256, digest);
-    assert.equal(sha256(fs.readFileSync(manifest.payload)), manifest.payloadSha256);
-  }
   assert.equal(fs.existsSync(path.join(f.root, 'first.js')), false);
   fs.appendFileSync(path.join(f.assets, 'runtime.js'), '/* update */');
   const updated = await run('update');
