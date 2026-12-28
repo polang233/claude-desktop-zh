@@ -1,8 +1,7 @@
 # Development entry point
 
-Read `HANDOFF.md` before continuing development. It records the implemented
-behavior, actual test coverage, and remaining work. Read
-`.handoff/local-environment.md` if present for this machine's test paths.
+Start with [the development documentation](docs/README.md) and [verification scope](docs/status.md).
+Keep private handover notes, machine paths and test evidence in the ignored .handoff/ directory.
 
 - Use Node.js 22+ and `npm test`. The runtime has no npm dependencies.
 - Keep official translation catalogs, credentials, application binaries, and

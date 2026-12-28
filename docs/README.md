@@ -11,8 +11,7 @@
 - [当前状态与验证范围](status.md)
 - [运行时加载实现](runtime-autoload.md)
 - [验证记录](validation.md)
-- [接手说明](next-agent.md)
-- [开发交接](../HANDOFF.md)
+- [副本验证范围](profile-reuse-validation.md)
 - [npm 发布与插件收录](release.md)
 - [Logo](branding.md)
 

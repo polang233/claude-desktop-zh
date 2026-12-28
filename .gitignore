@@ -15,3 +15,7 @@ integrations/magpie/page/.runtime-session/
 !.env.example
 *.key
 *.pem
+
+# Private handover notes
+/HANDOFF.md
+/docs/next-agent.md
